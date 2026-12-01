@@ -45,6 +45,7 @@ _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 0
 
 _ERROR = SpeechResult(None, SpeechResultState.ERROR)
+_BYTES_PER_SECOND = STT_SAMPLE_RATE * STT_SAMPLE_WIDTH_BYTES * STT_CHANNELS
 
 
 async def async_setup_entry(
@@ -114,10 +115,22 @@ class CloudflareSTTEntity(CloudflareWorkersAIEntity, SpeechToTextEntity):
                 too_long = True
             elif not too_long:
                 audio.extend(chunk)
-        if too_long or len(audio) < MIN_STT_AUDIO_BYTES:
+        if too_long:
+            _LOGGER.debug(
+                "Speech-to-text skipped: audio longer than %.1f s",
+                MAX_STT_AUDIO_BYTES / _BYTES_PER_SECOND,
+            )
+            return _ERROR
+        if len(audio) < MIN_STT_AUDIO_BYTES:
+            _LOGGER.debug(
+                "Speech-to-text skipped: audio of %.2f s is shorter than %.2f s",
+                len(audio) / _BYTES_PER_SECOND,
+                MIN_STT_AUDIO_BYTES / _BYTES_PER_SECOND,
+            )
             return _ERROR
 
         options = self._entry.options
+        model = options.get(CONF_STT_MODEL, DEFAULT_STT_MODEL)
         payload: dict[str, object] = {
             "audio": base64.b64encode(_to_wav(bytes(audio))).decode(),
             "language": metadata.language,
@@ -127,11 +140,18 @@ class CloudflareSTTEntity(CloudflareWorkersAIEntity, SpeechToTextEntity):
         if prompt := options.get(CONF_STT_PROMPT):
             payload["initial_prompt"] = prompt
 
+        _LOGGER.debug(
+            "Speech-to-text with %s: %.2f s of audio (%d bytes), language %s, "
+            "initial prompt %s",
+            model,
+            len(audio) / _BYTES_PER_SECOND,
+            len(audio),
+            metadata.language,
+            "set" if "initial_prompt" in payload else "not set",
+        )
         data = self._entry.runtime_data
         try:
-            result = await data.client.run_json(
-                options.get(CONF_STT_MODEL, DEFAULT_STT_MODEL), payload
-            )
+            result = await data.client.run_json(model, payload)
         except CloudflareAuthError:
             self._entry.async_start_reauth(self.hass)
             return _ERROR
@@ -147,5 +167,8 @@ class CloudflareSTTEntity(CloudflareWorkersAIEntity, SpeechToTextEntity):
 
         text = result.get("text")
         if not isinstance(text, str) or not text.strip():
+            _LOGGER.debug("Speech-to-text returned no text")
             return _ERROR
+        # Log the length only: the transcript is what the user said.
+        _LOGGER.debug("Speech-to-text returned %d characters", len(text.strip()))
         return SpeechResult(text.strip(), SpeechResultState.SUCCESS)

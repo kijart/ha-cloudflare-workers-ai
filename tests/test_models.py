@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -196,3 +197,38 @@ async def test_discovery_calls_bypass_the_gateway(
         assert str(call[1]).startswith(API_BASE)
         assert "cf-aig-authorization" not in call[3]
         assert call[3]["Authorization"] == f"Bearer {API_TOKEN}"
+
+
+async def test_discovery_debug_log(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Discovery logs what it found, missing voices and fallbacks."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.cloudflare_workers_ai")
+    _mock_search(aioclient_mock)
+    _mock_schema(aioclient_mock, AURA_ES, json=SCHEMA_BODY)
+    _mock_schema(aioclient_mock, AURA_EN, status=500)
+    _mock_schema(aioclient_mock, AURA_1, json=_schema_with_voices([]))
+    await async_discover(_client(hass))
+    assert f"No voices in the schema of {AURA_EN}; using the fallback" in caplog.text
+    assert f"No voices in the schema of {AURA_1}; using the fallback" in caplog.text
+    assert (
+        f"Discovered STT models ['{DEFAULT_STT_MODEL}'] and TTS models "
+        f"['{AURA_ES}', '{AURA_1}', '{AURA_EN}']"
+    ) in caplog.text
+    assert f"'{AURA_ES}': 10" in caplog.text
+
+    caplog.clear()
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SEARCH_URL, json={"success": True, "result": []})
+    await async_discover(_client(hass))
+    assert "Model discovery found 0 STT and 0 TTS models; using the defaults" in (
+        caplog.text
+    )
+
+    caplog.clear()
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SEARCH_URL, status=500)
+    await async_discover(_client(hass))
+    assert "Model discovery failed (Cloudflare API returned HTTP 500)" in caplog.text

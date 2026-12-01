@@ -366,3 +366,24 @@ async def test_tts_gateway_auth_error_raises_without_reauth(
     await hass.async_block_till_done()
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert not any(flow["context"]["source"] == "reauth" for flow in flows)
+
+
+async def test_tts_debug_log_has_no_personal_data(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Debug logs describe the request without the message or credentials."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.cloudflare_workers_ai")
+    entity = await _setup(hass, mock_config_entry)
+    mock_cloudflare.post(RUN_URL, content=b"ID3fake", headers=MP3)
+    await entity.async_get_tts_audio("Abre la puerta del garaje", "es", {})
+    assert (
+        f"Text-to-speech with {DEFAULT_TTS_MODEL}: voice aquila, language es, "
+        "25 characters"
+    ) in caplog.text
+    assert f"POST run {DEFAULT_TTS_MODEL}: HTTP 200 in" in caplog.text
+    assert "Text-to-speech returned 7 bytes of audio/mpeg" in caplog.text
+    for secret in ("garaje", API_TOKEN, "/accounts/"):
+        assert secret not in caplog.text

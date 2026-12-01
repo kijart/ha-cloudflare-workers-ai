@@ -1,10 +1,13 @@
 """Model families and runtime model discovery."""
 
 from dataclasses import dataclass
+import logging
 import re
 
 from .api import CloudflareClient, CloudflareError
 from .const import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL
+
+_LOGGER = logging.getLogger(__name__)
 
 TASK_ASR = "Automatic Speech Recognition"
 TASK_TTS = "Text-to-Speech"
@@ -97,8 +100,10 @@ async def _voices(client: CloudflareClient, model: str) -> list[str]:
         schema = await client.get_input_schema(model)
         voices = schema["properties"]["speaker"]["enum"]
     except CloudflareError, KeyError, TypeError:
+        _LOGGER.debug("No voices in the schema of %s; using the fallback", model)
         return fallback
     if not isinstance(voices, list) or not voices:
+        _LOGGER.debug("No voices in the schema of %s; using the fallback", model)
         return fallback
     return [str(voice) for voice in voices]
 
@@ -110,10 +115,22 @@ async def async_discover(client: CloudflareClient) -> ModelCatalog:
         stt_models = await _family_models(client, asr, DEFAULT_STT_MODEL)
         tts_models = await _family_models(client, tts, DEFAULT_TTS_MODEL)
         voices = {model: await _voices(client, model) for model in tts_models}
-    except CloudflareError:
+    except CloudflareError as err:
+        _LOGGER.debug("Model discovery failed (%s); using the default models", err)
         return fallback_catalog()
     if not stt_models or not tts_models:
+        _LOGGER.debug(
+            "Model discovery found %d STT and %d TTS models; using the defaults",
+            len(stt_models),
+            len(tts_models),
+        )
         return fallback_catalog()
+    _LOGGER.debug(
+        "Discovered STT models %s and TTS models %s (voices: %s)",
+        stt_models,
+        tts_models,
+        {model: len(names) for model, names in voices.items()},
+    )
     return ModelCatalog(
         stt_models=stt_models,
         tts_models=tts_models,

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -251,3 +252,43 @@ async def test_direct_auth_error_stays_api_auth_error(
     aioclient_mock.post(RUN_URL, status=401, json=AUTH_ERROR_BODY)
     with pytest.raises(CloudflareAuthError):
         await _client(hass).run_json(STT_MODEL, {})
+
+
+async def test_debug_log_names_request_without_url_or_tokens(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Requests are logged by label, with gateway route, status and error codes."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.cloudflare_workers_ai")
+    url = f"{GATEWAY_BASE}/acc/gw/workers-ai/{STT_MODEL}"
+    aioclient_mock.post(url, status=429, json=QUOTA_ERROR_BODY)
+    client = _client(hass, gateway_id="gw", gateway_token="gateway-token-secret")
+    with pytest.raises(CloudflareQuotaError):
+        await client.run_json(STT_MODEL, {})
+    assert (
+        f"POST run {STT_MODEL} via AI Gateway: HTTP 429 in" in caplog.text
+        and "error codes [4006]" in caplog.text
+    )
+    for secret in (API_TOKEN, "gateway-token-secret", "/acc/", "/accounts/"):
+        assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("exc", "message"),
+    [(asyncio.TimeoutError, "timed out after"), (aiohttp.ClientError, "ClientError")],
+)
+async def test_debug_log_on_network_failure(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+    exc: type[Exception],
+    message: str,
+) -> None:
+    """Network failures are logged with the request label."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.cloudflare_workers_ai")
+    aioclient_mock.get(f"{API_BASE}/accounts/acc/tokens/verify", exc=exc)
+    with pytest.raises(CloudflareConnectionError):
+        await _client(hass).verify_token()
+    assert "GET token verify: " in caplog.text
+    assert message in caplog.text

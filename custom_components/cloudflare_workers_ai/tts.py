@@ -101,6 +101,14 @@ class CloudflareTTSEntity(CloudflareWorkersAIEntity, TextToSpeechEntity):
                 translation_placeholders={"max_length": str(MAX_TTS_CHARS)},
             )
         voice = options.get(ATTR_VOICE) or self._voice
+        # Log the length only: the message can contain personal data.
+        _LOGGER.debug(
+            "Text-to-speech with %s: voice %s, language %s, %d characters",
+            self._model,
+            voice,
+            language,
+            len(message),
+        )
         data = self._entry.runtime_data
         try:
             audio, content_type = await data.client.run_binary(
@@ -125,4 +133,7 @@ class CloudflareTTSEntity(CloudflareWorkersAIEntity, TextToSpeechEntity):
         if not audio or not content_type.startswith("audio/"):
             _LOGGER.warning("Text-to-speech response is not audio: %s", content_type)
             raise _failed()
+        _LOGGER.debug(
+            "Text-to-speech returned %d bytes of %s", len(audio), content_type
+        )
         return "mp3", audio

@@ -2,6 +2,8 @@
 
 from http import HTTPStatus
 import json
+import logging
+import time
 from typing import Any
 
 import aiohttp
@@ -13,6 +15,8 @@ from .const import (
     QUOTA_ERROR_CODES,
     REQUEST_TIMEOUT,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class CloudflareError(Exception):
@@ -119,9 +123,14 @@ class CloudflareClient:
         url: str,
         payload: dict[str, Any] | None = None,
         *,
+        label: str,
         params: dict[str, str] | None = None,
         via_gateway: bool = False,
     ) -> tuple[bytes, str]:
+        # `label` names the request in debug logs instead of the URL, which
+        # contains the account ID and the gateway ID.
+        route = " via AI Gateway" if via_gateway else ""
+        started = time.monotonic()
         try:
             async with self._session.request(
                 method,
@@ -132,14 +141,47 @@ class CloudflareClient:
                 timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
             ) as response:
                 body = await response.read()
+                elapsed = time.monotonic() - started
                 if response.status >= HTTPStatus.BAD_REQUEST:
-                    _raise_for_error(
-                        response.status, _parse_json(body), via_gateway=via_gateway
+                    parsed = _parse_json(body)
+                    _LOGGER.debug(
+                        "%s %s%s: HTTP %s in %.2f s, error codes %s",
+                        method,
+                        label,
+                        route,
+                        response.status,
+                        elapsed,
+                        [error.get("code") for error in _errors(parsed)],
                     )
+                    _raise_for_error(response.status, parsed, via_gateway=via_gateway)
+                _LOGGER.debug(
+                    "%s %s%s: HTTP %s in %.2f s, %d bytes",
+                    method,
+                    label,
+                    route,
+                    response.status,
+                    elapsed,
+                    len(body),
+                )
                 return body, response.headers.get("Content-Type", "")
         except TimeoutError as err:
+            _LOGGER.debug(
+                "%s %s%s: timed out after %.2f s",
+                method,
+                label,
+                route,
+                time.monotonic() - started,
+            )
             raise CloudflareConnectionError("Request to Cloudflare timed out") from err
         except aiohttp.ClientError as err:
+            _LOGGER.debug(
+                "%s %s%s: %s after %.2f s",
+                method,
+                label,
+                route,
+                type(err).__name__,
+                time.monotonic() - started,
+            )
             raise CloudflareConnectionError(
                 f"Request to Cloudflare failed: {type(err).__name__}"
             ) from err
@@ -147,7 +189,9 @@ class CloudflareClient:
     async def verify_token(self) -> None:
         """Verify the account API token."""
         body, _ = await self._request(
-            "GET", f"{API_BASE}/accounts/{self._account_id}/tokens/verify"
+            "GET",
+            f"{API_BASE}/accounts/{self._account_id}/tokens/verify",
+            label="token verify",
         )
         if not _is_success(_parse_json(body)):
             raise CloudflareResponseError("Token verification was not successful")
@@ -158,6 +202,7 @@ class CloudflareClient:
             "POST",
             self._run_url(model),
             payload,
+            label=f"run {model}",
             via_gateway=bool(self._gateway_id),
         )
         data = _parse_json(body)
@@ -174,6 +219,7 @@ class CloudflareClient:
             "POST",
             self._run_url(model),
             payload,
+            label=f"run {model}",
             via_gateway=bool(self._gateway_id),
         )
 
@@ -182,6 +228,7 @@ class CloudflareClient:
         body, _ = await self._request(
             "GET",
             f"{API_BASE}/accounts/{self._account_id}/ai/models/search",
+            label=f"models search {task!r}",
             params={"task": task},
         )
         data = _parse_json(body)
@@ -194,6 +241,7 @@ class CloudflareClient:
         body, _ = await self._request(
             "GET",
             f"{API_BASE}/accounts/{self._account_id}/ai/models/schema",
+            label=f"models schema {model}",
             params={"model": model},
         )
         data = _parse_json(body)

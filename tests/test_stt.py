@@ -304,3 +304,46 @@ async def test_stt_then_tts_quota_share_one_warning(
         await tts.async_get_tts_audio("Hola", "es", {})
     warnings = [r for r in caplog.records if "quota exhausted" in r.getMessage()]
     assert len(warnings) == 1
+
+
+async def test_stt_debug_log_has_no_personal_data(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Debug logs describe the request without the transcript or credentials."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.cloudflare_workers_ai")
+    entity = await _setup(hass, mock_config_entry, {CONF_STT_PROMPT: "salón, cocina"})
+    mock_cloudflare.post(RUN_URL, json=OK_BODY)
+    await entity.async_process_audio_stream(METADATA, _stream(_pcm(1)))
+    assert (
+        f"Speech-to-text with {DEFAULT_STT_MODEL}: 1.00 s of audio (32000 bytes), "
+        "language es, initial prompt set"
+    ) in caplog.text
+    assert f"POST run {DEFAULT_STT_MODEL}: HTTP 200 in" in caplog.text
+    assert "Speech-to-text returned 15 characters" in caplog.text
+    for secret in ("enciende", "salón", API_TOKEN, "/accounts/"):
+        assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("seconds", "message"),
+    [
+        (0.2, "Speech-to-text skipped: audio of 0.20 s is shorter than 0.30 s"),
+        (31, "Speech-to-text skipped: audio longer than 30.0 s"),
+    ],
+)
+async def test_stt_debug_log_explains_skipped_audio(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+    seconds: float,
+    message: str,
+) -> None:
+    """Audio rejected locally says why in the debug log."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.cloudflare_workers_ai")
+    entity = await _setup(hass, mock_config_entry)
+    await entity.async_process_audio_stream(METADATA, _stream(_pcm(seconds)))
+    assert message in caplog.text
