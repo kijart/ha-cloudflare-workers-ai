@@ -235,6 +235,31 @@ async def test_stt_quota_error_warns_once_no_reauth(
     assert entity.available is True
 
 
+async def test_stt_rate_limit_is_not_quota(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A 429 without a quota code fails this request only, without a quota warning."""
+    entity = await _setup(hass, mock_config_entry)
+    mock_cloudflare.post(
+        RUN_URL,
+        status=429,
+        json={"success": False, "errors": [{"code": 3040, "message": "busy"}]},
+    )
+    caplog.set_level(logging.WARNING)
+    result = await entity.async_process_audio_stream(METADATA, _stream(_pcm(1)))
+    assert result == SpeechResult(None, SpeechResultState.ERROR)
+    assert "Speech-to-text request failed" in caplog.text
+    assert "quota exhausted" not in caplog.text
+    assert mock_config_entry.runtime_data.quota_warned_on is None
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert not any(flow["context"]["source"] == "reauth" for flow in flows)
+    assert entity.available is True
+
+
 async def test_stt_entity_metadata(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

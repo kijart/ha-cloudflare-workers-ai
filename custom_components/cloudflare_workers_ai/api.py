@@ -39,6 +39,10 @@ class CloudflareQuotaError(CloudflareError):
     """The daily quota is exhausted."""
 
 
+class CloudflareRateLimitError(CloudflareError):
+    """Too many requests for now: rate limit or no capacity; retry later."""
+
+
 class CloudflareResponseError(CloudflareError):
     """Other client error or unexpected body."""
 
@@ -70,8 +74,10 @@ def _raise_for_error(status: int, body: Any, *, via_gateway: bool) -> None:
     errors = _errors(body)
     codes = {error.get("code") for error in errors}
     message = _describe(status, errors)
-    if status == HTTPStatus.TOO_MANY_REQUESTS or codes & QUOTA_ERROR_CODES:
+    if codes & QUOTA_ERROR_CODES:
         raise CloudflareQuotaError(message)
+    if status == HTTPStatus.TOO_MANY_REQUESTS:
+        raise CloudflareRateLimitError(message)
     if (
         status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
         or codes & AUTH_ERROR_CODES

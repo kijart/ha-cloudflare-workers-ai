@@ -100,6 +100,9 @@
     "quota_exceeded": {
       "message": "El cupo diario de Cloudflare Workers AI está agotado. Las peticiones se reanudan cuando se restablece."
     },
+    "rate_limited": {
+      "message": "Cloudflare Workers AI está recibiendo demasiadas peticiones. Hay que volver a intentarlo en un momento."
+    },
     "message_too_long": {
       "message": "El texto supera la longitud máxima de {max_length} caracteres."
     },

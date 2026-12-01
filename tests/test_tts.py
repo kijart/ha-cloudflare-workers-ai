@@ -234,6 +234,27 @@ async def test_tts_quota_error_raises_and_warns_once(
     assert entity.available is True
 
 
+async def test_tts_rate_limit_is_not_quota(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A 429 without a quota code is temporary: no quota warning, no reauth."""
+    entity = await _setup(hass, mock_config_entry)
+    mock_cloudflare.post(RUN_URL, status=429, text="")
+    caplog.set_level(logging.WARNING)
+    with pytest.raises(HomeAssistantError) as err:
+        await entity.async_get_tts_audio("Hola", "es", {})
+    assert err.value.translation_key == "rate_limited"
+    assert "rate limited" in caplog.text
+    assert "quota exhausted" not in caplog.text
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert not any(flow["context"]["source"] == "reauth" for flow in flows)
+    assert entity.available is True
+
+
 async def test_tts_auth_error_starts_reauth(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

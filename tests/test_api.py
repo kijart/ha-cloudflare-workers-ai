@@ -17,6 +17,7 @@ from custom_components.cloudflare_workers_ai.api import (
     CloudflareError,
     CloudflareGatewayAuthError,
     CloudflareQuotaError,
+    CloudflareRateLimitError,
     CloudflareResponseError,
 )
 from custom_components.cloudflare_workers_ai.const import API_BASE, GATEWAY_BASE
@@ -36,6 +37,14 @@ QUOTA_ERROR_BODY = {
             "message": "you have used up your daily free allocation of 10,000 neurons",
         }
     ],
+}
+ACCOUNT_LIMITED_BODY = {
+    "success": False,
+    "errors": [{"code": 3036, "message": "Account limited"}],
+}
+OUT_OF_CAPACITY_BODY = {
+    "success": False,
+    "errors": [{"code": 3040, "message": "Out of capacity"}],
 }
 STT_MODEL = "@cf/openai/whisper-large-v3-turbo"
 API_TOKEN = "test-api-token-secret"
@@ -104,7 +113,9 @@ async def test_run_binary_returns_bytes_and_content_type(
         (401, AUTH_ERROR_BODY, CloudflareAuthError),
         (403, AUTH_ERROR_BODY, CloudflareAuthError),
         (429, QUOTA_ERROR_BODY, CloudflareQuotaError),
-        (429, "", CloudflareQuotaError),
+        (429, ACCOUNT_LIMITED_BODY, CloudflareQuotaError),
+        (429, "", CloudflareRateLimitError),
+        (429, OUT_OF_CAPACITY_BODY, CloudflareRateLimitError),
         (400, QUOTA_ERROR_BODY, CloudflareQuotaError),
         (
             400,

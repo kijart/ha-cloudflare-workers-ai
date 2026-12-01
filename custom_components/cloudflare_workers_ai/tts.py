@@ -15,6 +15,7 @@ from .api import (
     CloudflareError,
     CloudflareGatewayAuthError,
     CloudflareQuotaError,
+    CloudflareRateLimitError,
 )
 from .const import (
     CONF_TTS_MODEL,
@@ -126,6 +127,11 @@ class CloudflareTTSEntity(CloudflareWorkersAIEntity, TextToSpeechEntity):
             warn_quota_once(data, _LOGGER)
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="quota_exceeded"
+            ) from err
+        except CloudflareRateLimitError as err:
+            _LOGGER.warning("Text-to-speech request was rate limited: %s", err)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="rate_limited"
             ) from err
         except CloudflareError as err:
             _LOGGER.warning("Text-to-speech request failed: %s", err)
