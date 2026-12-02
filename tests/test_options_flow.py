@@ -169,10 +169,36 @@ async def test_options_keeps_saved_model_missing_from_catalog(
     assert "@cf/openai/whisper-gone" in _choices(result, CONF_STT_MODEL)
 
 
-async def test_options_without_loaded_entry_uses_fallback(
-    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+async def test_options_without_loaded_entry_discovers_catalog(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
 ) -> None:
-    """An entry that is not loaded offers the default catalog."""
+    """An entry that is not loaded still offers the discovered models and voices."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        options={**OPTIONS, CONF_TTS_MODEL: "@cf/deepgram/aura-2-en"},
+    )
+    assert mock_config_entry.state is ConfigEntryState.NOT_LOADED
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    assert len(_choices(result, CONF_TTS_MODEL)) > 1
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**OPTIONS, CONF_TTS_MODEL: DEFAULT_TTS_MODEL, CONF_TTS_VOICE: "carina"},
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_TTS_VOICE] == "carina"
+
+
+async def test_options_without_loaded_entry_falls_back(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """If discovery fails for an entry that is not loaded, the defaults are offered."""
+    aioclient_mock.get(SEARCH_URL, status=500)
     mock_config_entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     assert _choices(result, CONF_TTS_MODEL) == [DEFAULT_TTS_MODEL]

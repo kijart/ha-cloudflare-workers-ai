@@ -39,7 +39,7 @@ from .const import (
     DEFAULT_TTS_VOICE,
     DOMAIN,
 )
-from .models import ModelCatalog, async_discover, fallback_catalog
+from .models import ModelCatalog, async_discover
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,7 +92,11 @@ class CloudflareWorkersAIOptionsFlow(OptionsFlowWithReload):
                 )
                 self._catalog = entry.runtime_data.catalog
             else:
-                self._catalog = fallback_catalog()
+                # Not loaded (setup failed, retrying or disabled): ask Cloudflare
+                # with the saved credentials; discovery falls back on any error.
+                self._catalog = await async_discover(
+                    build_client(self.hass, entry.data)
+                )
         return self._catalog
 
     async def async_step_init(
