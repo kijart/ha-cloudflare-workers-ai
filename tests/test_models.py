@@ -13,7 +13,7 @@ from custom_components.cloudflare_workers_ai.api import CloudflareClient
 from custom_components.cloudflare_workers_ai.const import (
     API_BASE,
     DEFAULT_STT_MODEL,
-    DEFAULT_TTS_MODEL,
+    DEFAULT_TTS_VOICE,
 )
 from custom_components.cloudflare_workers_ai.models import (
     FALLBACK_AURA_2_ES_VOICES,
@@ -81,13 +81,15 @@ def test_tts_language() -> None:
 
 
 def test_fallback_catalog() -> None:
-    """The fallback catalog holds the defaults."""
+    """The fallback catalog offers the default models and the Spanish Aura voices."""
     catalog = fallback_catalog()
-    assert catalog.stt_models == [DEFAULT_STT_MODEL]
-    assert "@cf/openai/whisper" not in catalog.stt_models
-    assert [DEFAULT_STT_MODEL]
-    assert catalog.tts_models == [DEFAULT_TTS_MODEL]
-    assert catalog.voices == {DEFAULT_TTS_MODEL: list(FALLBACK_AURA_2_ES_VOICES)}
+    assert catalog.stt_models == ["@cf/openai/whisper-large-v3-turbo"]
+    assert catalog.tts_models == ["@cf/deepgram/aura-2-es"]
+    voices = catalog.voices["@cf/deepgram/aura-2-es"]
+    assert list(catalog.voices) == ["@cf/deepgram/aura-2-es"]
+    assert voices == list(FALLBACK_AURA_2_ES_VOICES)
+    assert len(voices) == len(set(voices)) == 10
+    assert voices[0] == DEFAULT_TTS_VOICE
     assert catalog.discovered is False
 
 
