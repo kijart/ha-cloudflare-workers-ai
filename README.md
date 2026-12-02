@@ -115,12 +115,12 @@ Only the API token is verified at setup. The gateway ID and token are not checke
 
 Options (**Configure**):
 
-| Option               | Values                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Speech-to-text model | Whisper large-v3-turbo, when listed in the catalog · default `@cf/openai/whisper-large-v3-turbo`                |
-| Initial prompt       | Optional text with room and device names that helps the transcription                                           |
-| Text-to-speech model | Aura models in the catalog (`@cf/deepgram/aura-2-es`, `aura-2-en`, `aura-1`) · default `@cf/deepgram/aura-2-es` |
-| Voice                | Voices of the selected Aura model · default `aquila`                                                            |
+| Option               | Values                                                         | Default                             |
+| -------------------- | -------------------------------------------------------------- | ----------------------------------- |
+| Speech-to-text model | Whisper large-v3-turbo, when listed in the catalog             | `@cf/openai/whisper-large-v3-turbo` |
+| Initial prompt       | Room and device names that help the transcription              | Empty                               |
+| Text-to-speech model | Aura models in the catalog: `aura-2-es`, `aura-2-en`, `aura-1` | `@cf/deepgram/aura-2-es`            |
+| Voice                | Voices of the selected Aura model                              | `aquila`                            |
 
 ### How data is updated
 
