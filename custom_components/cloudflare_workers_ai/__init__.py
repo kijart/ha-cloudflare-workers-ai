@@ -64,7 +64,7 @@ def _issue_id(entry: ConfigEntry, key: str) -> str:
     return f"{ISSUE_MODEL_UNAVAILABLE}_{key}_{entry.entry_id}"
 
 
-def _update_model_issues(
+def update_model_issues(
     hass: HomeAssistant, entry: CloudflareWorkersAIConfigEntry
 ) -> None:
     """Create or delete repair issues for models missing from the catalog.
@@ -115,7 +115,7 @@ async def async_setup_entry(
     entry.runtime_data = CloudflareWorkersAIData(
         client=client, catalog=await async_discover(client)
     )
-    _update_model_issues(hass, entry)
+    update_model_issues(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

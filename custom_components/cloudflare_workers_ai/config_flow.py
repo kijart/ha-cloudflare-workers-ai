@@ -23,7 +23,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from . import CloudflareWorkersAIConfigEntry, build_client
+from . import CloudflareWorkersAIConfigEntry, build_client, update_model_issues
 from .api import CloudflareAuthError, CloudflareConnectionError
 from .const import (
     CONF_ACCOUNT_ID,
@@ -91,6 +91,9 @@ class CloudflareWorkersAIOptionsFlow(OptionsFlowWithReload):
                     entry.runtime_data.client
                 )
                 self._catalog = entry.runtime_data.catalog
+                # Refresh the repair issues now: the form may be cancelled,
+                # and then no reload follows to do it.
+                update_model_issues(self.hass, entry)
             else:
                 # Not loaded (setup failed, retrying or disabled): ask Cloudflare
                 # with the saved credentials; discovery falls back on any error.

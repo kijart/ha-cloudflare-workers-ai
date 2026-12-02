@@ -16,6 +16,7 @@ from custom_components.cloudflare_workers_ai.const import (
     DEFAULT_STT_MODEL,
     DEFAULT_TTS_MODEL,
     DEFAULT_TTS_VOICE,
+    DOMAIN,
 )
 from custom_components.cloudflare_workers_ai.models import (
     TASK_ASR,
@@ -25,6 +26,7 @@ from custom_components.cloudflare_workers_ai.models import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
 
 FIXTURES = Path(__file__).parent / "fixtures"
 VERIFY_URL = f"{API_BASE}/accounts/acc/tokens/verify"
@@ -226,3 +228,34 @@ async def test_options_save_for_model_without_known_voices(
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_config_entry.options[CONF_TTS_MODEL] == other
+
+
+async def test_options_cancelled_refreshes_repair_issues(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_cloudflare: AiohttpClientMocker,
+) -> None:
+    """Opening Configure updates the repair issues even if it is cancelled."""
+    retired = "@cf/deepgram/aura-2-xx"
+    issue_id = f"model_unavailable_tts_{mock_config_entry.entry_id}"
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={**OPTIONS, CONF_TTS_MODEL: retired}
+    )
+    issues = ir.async_get(hass)
+    result = await _open(hass, mock_config_entry)
+    hass.config_entries.options.async_abort(result["flow_id"])
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+
+    catalog = ModelCatalog(
+        stt_models=[DEFAULT_STT_MODEL],
+        tts_models=[DEFAULT_TTS_MODEL, retired],
+        voices={DEFAULT_TTS_MODEL: ["aquila"], retired: ["carina"]},
+        discovered=True,
+    )
+    with patch(DISCOVER, return_value=catalog):
+        result = await hass.config_entries.options.async_init(
+            mock_config_entry.entry_id
+        )
+    hass.config_entries.options.async_abort(result["flow_id"])
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
