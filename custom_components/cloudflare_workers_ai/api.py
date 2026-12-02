@@ -204,13 +204,7 @@ class CloudflareClient:
 
     async def run_json(self, model: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Run a model and return the unwrapped result."""
-        body, _ = await self._request(
-            "POST",
-            self._run_url(model),
-            payload,
-            label=f"run {model}",
-            via_gateway=bool(self._gateway_id),
-        )
+        body, _ = await self._run(model, payload)
         data = _parse_json(body)
         if not _is_success(data) or not isinstance(data.get("result"), dict):
             raise CloudflareResponseError("Unexpected response body from Cloudflare")
@@ -221,13 +215,27 @@ class CloudflareClient:
         self, model: str, payload: dict[str, Any]
     ) -> tuple[bytes, str]:
         """Run a model that returns raw bytes."""
-        return await self._request(
-            "POST",
-            self._run_url(model),
-            payload,
-            label=f"run {model}",
-            via_gateway=bool(self._gateway_id),
-        )
+        return await self._run(model, payload)
+
+    async def _run(self, model: str, payload: dict[str, Any]) -> tuple[bytes, str]:
+        try:
+            return await self._request(
+                "POST",
+                self._run_url(model),
+                payload,
+                label=f"run {model}",
+                via_gateway=bool(self._gateway_id),
+            )
+        except CloudflareGatewayAuthError as gateway_err:
+            # A rejection through the gateway does not say which token failed:
+            # verify the API token directly, without the gateway, to tell them apart.
+            try:
+                await self.verify_token()
+            except CloudflareAuthError as auth_err:
+                raise CloudflareAuthError(str(gateway_err)) from auth_err
+            except CloudflareError:
+                pass
+            raise
 
     async def list_models(self, task: str) -> list[dict[str, Any]]:
         """List the models available for a task."""
