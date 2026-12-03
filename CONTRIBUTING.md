@@ -37,6 +37,14 @@ uv run python scripts/live_check.py
 
 The script prints model IDs, voices, byte counts and the transcript, never the token or the Account ID. A change to `api.py` or `models.py` is worth checking with it before opening a pull request.
 
+### AI Gateway errors
+
+`scripts/gateway_errors.py` prints the raw error responses of AI Gateway: a gateway that does not exist, and an authenticated gateway (`CF_GATEWAY_ID`, default `ha-test`) without a gateway token and with a wrong one. With `CF_GATEWAY_TOKEN` set, it also sends a valid gateway token to a gateway that does not exist. Every request fails before a model runs, so no neurons are spent. The account ID, the gateway ID and the tokens are replaced with placeholders, so the output can be shared. The error codes it shows are the ones `api.py` relies on (`GATEWAY_ERROR_CODES` in `const.py`).
+
+```sh
+uv run python scripts/gateway_errors.py
+```
+
 ## Translations
 
 The UI text lives in [`strings.json`](custom_components/cloudflare_workers_ai/strings.json), the English base. [`translations/en.json`](custom_components/cloudflare_workers_ai/translations/en.json) is an identical copy, and each other language has its own file, such as [`translations/es.json`](custom_components/cloudflare_workers_ai/translations/es.json).
