@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/kijart/ha-cloudflare-workers-ai/compare/0.1.0...0.2.0) (2026-12-03)
+
+
+### Features
+
+* add debug logging for API calls, STT and TTS ([5c1f680](https://github.com/kijart/ha-cloudflare-workers-ai/commit/5c1f6802cb4d0928f770caddd195ccb1fcbe3c13))
+
+
+### Bug Fixes
+
+* discover the model catalog in options when the entry is not loaded ([4d9ea40](https://github.com/kijart/ha-cloudflare-workers-ai/commit/4d9ea40757992f6bb5821ed900a6e27e99ae7a4e))
+* read AI Gateway error codes to tell gateway and API token errors apart ([53c227a](https://github.com/kijart/ha-cloudflare-workers-ai/commit/53c227a97bb3f4183e8d967edac0c8fc001f545f))
+* refresh repair issues when the options form opens ([85df7e9](https://github.com/kijart/ha-cloudflare-workers-ai/commit/85df7e9d417251460cdd676c8051ceef2c7afcab))
+* start reauth when the API token is rejected through AI Gateway ([2e632e8](https://github.com/kijart/ha-cloudflare-workers-ai/commit/2e632e8cc76bc4a32fc6a278dc8061ff95b12cde))
+* tell the per-minute rate limit apart from the daily quota ([dd43510](https://github.com/kijart/ha-cloudflare-workers-ai/commit/dd435106dd64f80ab21f283533f796b6ef938703))
+
 ## 0.1.0 (2026-11-27)
 
 
