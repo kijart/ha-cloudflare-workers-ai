@@ -50,6 +50,11 @@ STT_MODEL = "@cf/openai/whisper-large-v3-turbo"
 API_TOKEN = "test-api-token-secret"
 RUN_URL = f"{API_BASE}/accounts/acc/ai/run/{STT_MODEL}"
 VERIFY_URL = f"{API_BASE}/accounts/acc/tokens/verify"
+GATEWAY_RUN_URL = f"{GATEWAY_BASE}/acc/gw/workers-ai/{STT_MODEL}"
+GATEWAY_UNAUTHORIZED_BODY = json.loads(
+    (FIXTURES / "gateway_unauthorized.json").read_text()
+)
+GATEWAY_NOT_FOUND_BODY = json.loads((FIXTURES / "gateway_not_found.json").read_text())
 VERIFY_OK_BODY = json.loads((FIXTURES / "verify_ok.json").read_text())
 
 
@@ -229,64 +234,71 @@ async def test_token_never_in_exception_text(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """Exception text never contains the API or gateway token."""
-    aioclient_mock.post(RUN_URL, status=401, json=AUTH_ERROR_BODY)
     client = _client(hass, gateway_id="gw", gateway_token="gateway-secret-value")
-    aioclient_mock.post(
-        f"{GATEWAY_BASE}/acc/gw/workers-ai/{STT_MODEL}",
-        status=401,
-        json=AUTH_ERROR_BODY,
-    )
-    aioclient_mock.get(VERIFY_URL, json=VERIFY_OK_BODY)
+    aioclient_mock.post(GATEWAY_RUN_URL, status=401, json=GATEWAY_UNAUTHORIZED_BODY)
     with pytest.raises(CloudflareGatewayAuthError) as err:
         await client.run_json(STT_MODEL, {})
     assert API_TOKEN not in str(err.value)
     assert "gateway-secret-value" not in str(err.value)
 
 
-@pytest.mark.parametrize("status", [401, 403])
-async def test_gateway_auth_error_is_distinct(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: int
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(401, GATEWAY_UNAUTHORIZED_BODY), (400, GATEWAY_NOT_FOUND_BODY)],
+)
+async def test_gateway_error_codes_are_gateway_errors(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: int, body: Any
 ) -> None:
-    """An auth failure of a gateway request is not an API token failure."""
-    aioclient_mock.post(
-        f"{GATEWAY_BASE}/acc/gw/workers-ai/{STT_MODEL}",
-        status=status,
-        json=AUTH_ERROR_BODY,
-    )
-    aioclient_mock.get(VERIFY_URL, json=VERIFY_OK_BODY)
+    """Gateway codes 2009 and 2001 blame the gateway without checking the API token."""
+    aioclient_mock.post(GATEWAY_RUN_URL, status=status, json=body)
     client = _client(hass, gateway_id="gw", gateway_token="gt")
     with pytest.raises(CloudflareGatewayAuthError) as err:
         await client.run_json(STT_MODEL, {})
     assert not isinstance(err.value, CloudflareAuthError)
-    assert aioclient_mock.call_count == 2
+    assert aioclient_mock.call_count == 1
 
 
 @pytest.mark.parametrize("method", ["run_json", "run_binary"])
-async def test_gateway_auth_error_with_bad_api_token_is_api_auth_error(
+async def test_api_token_rejected_through_gateway(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, method: str
 ) -> None:
-    """A gateway rejection caused by the API token starts reauth, not a gateway error."""
-    aioclient_mock.post(
-        f"{GATEWAY_BASE}/acc/gw/workers-ai/{STT_MODEL}",
-        status=401,
-        json=AUTH_ERROR_BODY,
-    )
-    aioclient_mock.get(VERIFY_URL, status=401, json=AUTH_ERROR_BODY)
+    """Workers AI code 10000 through the gateway is an API token failure."""
+    aioclient_mock.post(GATEWAY_RUN_URL, status=401, json=AUTH_ERROR_BODY)
     client = _client(hass, gateway_id="gw", gateway_token="gt")
     with pytest.raises(CloudflareAuthError) as err:
         await getattr(client, method)(STT_MODEL, {})
     assert not isinstance(err.value, CloudflareGatewayAuthError)
+    assert aioclient_mock.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("verify_status", "verify_body", "exc"),
+    [
+        (200, VERIFY_OK_BODY, CloudflareGatewayAuthError),
+        (401, AUTH_ERROR_BODY, CloudflareAuthError),
+    ],
+)
+async def test_unclear_gateway_auth_error_verifies_api_token(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    verify_status: int,
+    verify_body: Any,
+    exc: type[Exception],
+) -> None:
+    """Without an error code, the API token is checked to tell the tokens apart."""
+    aioclient_mock.post(GATEWAY_RUN_URL, status=403, text="")
+    aioclient_mock.get(VERIFY_URL, status=verify_status, json=verify_body)
+    client = _client(hass, gateway_id="gw", gateway_token="gt")
+    with pytest.raises(exc):
+        await client.run_binary(STT_MODEL, {})
+    assert aioclient_mock.call_count == 2
 
 
 async def test_gateway_auth_error_kept_when_verification_fails(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
     """If the API token cannot be checked, the gateway error is kept."""
-    aioclient_mock.post(
-        f"{GATEWAY_BASE}/acc/gw/workers-ai/{STT_MODEL}",
-        status=401,
-        json=AUTH_ERROR_BODY,
-    )
+    aioclient_mock.post(GATEWAY_RUN_URL, status=401, text="")
     aioclient_mock.get(VERIFY_URL, exc=aiohttp.ClientError())
     client = _client(hass, gateway_id="gw", gateway_token="gt")
     with pytest.raises(CloudflareGatewayAuthError):

@@ -31,6 +31,11 @@ MAX_TTS_CHARS = 2000
 QUOTA_ERROR_CODES = frozenset({3036, 4006})
 # 6003: invalid request headers (HTTP 400 for a malformed token); 10000: authentication error
 AUTH_ERROR_CODES = frozenset({6003, 10000})
+# AI Gateway's own errors: 2001 gateway not found (HTTP 400, only with a valid
+# gateway token); 2009 unauthorized (HTTP 401: missing or wrong gateway token,
+# or a gateway that does not exist). An API token rejected through the gateway
+# still comes back from Workers AI as 10000.
+GATEWAY_ERROR_CODES = frozenset({2001, 2009})
 
 STT_SAMPLE_RATE = 16000
 STT_SAMPLE_WIDTH_BYTES = 2

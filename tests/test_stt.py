@@ -297,7 +297,7 @@ async def test_stt_gateway_auth_error_warns_without_reauth(
     mock_cloudflare.post(
         f"{GATEWAY_BASE}/acc/gw/workers-ai/{DEFAULT_STT_MODEL}",
         status=401,
-        json=load_fixture("error_auth.json"),
+        json=load_fixture("gateway_unauthorized.json"),
     )
     caplog.set_level(logging.WARNING)
     result = await entity.async_process_audio_stream(METADATA, _stream(_pcm(1)))

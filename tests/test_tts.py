@@ -376,8 +376,8 @@ async def test_tts_gateway_auth_error_raises_without_reauth(
     entity = await _setup(hass, gateway_config_entry)
     mock_cloudflare.post(
         f"{GATEWAY_BASE}/acc/gw/workers-ai/{DEFAULT_TTS_MODEL}",
-        status=403,
-        json=load_fixture("error_auth.json"),
+        status=401,
+        json=load_fixture("gateway_unauthorized.json"),
     )
     with pytest.raises(HomeAssistantError) as err:
         await entity.async_get_tts_audio("Hola", "es", {})

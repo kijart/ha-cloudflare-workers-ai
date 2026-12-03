@@ -12,6 +12,7 @@ from .const import (
     API_BASE,
     AUTH_ERROR_CODES,
     GATEWAY_BASE,
+    GATEWAY_ERROR_CODES,
     QUOTA_ERROR_CODES,
     REQUEST_TIMEOUT,
 )
@@ -28,7 +29,11 @@ class CloudflareAuthError(CloudflareError):
 
 
 class CloudflareGatewayAuthError(CloudflareError):
-    """The AI Gateway rejected the request."""
+    """The AI Gateway rejected the request: wrong gateway token or ID."""
+
+
+class _UnclearGatewayAuthError(CloudflareGatewayAuthError):
+    """An auth failure through the gateway without a code naming the token."""
 
 
 class CloudflareConnectionError(CloudflareError):
@@ -57,7 +62,8 @@ def _parse_json(raw: bytes) -> Any:
 def _errors(body: Any) -> list[dict[str, Any]]:
     if not isinstance(body, dict):
         return []
-    errors = body.get("errors")
+    # Workers AI uses "errors"; AI Gateway's own errors use "error".
+    errors = body.get("errors", body.get("error"))
     if not isinstance(errors, list):
         return []
     return [error for error in errors if isinstance(error, dict)]
@@ -78,12 +84,13 @@ def _raise_for_error(status: int, body: Any, *, via_gateway: bool) -> None:
         raise CloudflareQuotaError(message)
     if status == HTTPStatus.TOO_MANY_REQUESTS:
         raise CloudflareRateLimitError(message)
-    if (
-        status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
-        or codes & AUTH_ERROR_CODES
-    ):
+    if via_gateway and codes & GATEWAY_ERROR_CODES:
+        raise CloudflareGatewayAuthError(message)
+    if codes & AUTH_ERROR_CODES:
+        raise CloudflareAuthError(message)
+    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         if via_gateway:
-            raise CloudflareGatewayAuthError(message)
+            raise _UnclearGatewayAuthError(message)
         raise CloudflareAuthError(message)
     if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
         raise CloudflareConnectionError(message)
@@ -226,9 +233,9 @@ class CloudflareClient:
                 label=f"run {model}",
                 via_gateway=bool(self._gateway_id),
             )
-        except CloudflareGatewayAuthError as gateway_err:
-            # A rejection through the gateway does not say which token failed:
-            # verify the API token directly, without the gateway, to tell them apart.
+        except _UnclearGatewayAuthError as gateway_err:
+            # No error code says which token failed: verify the API token
+            # directly, without the gateway, to tell them apart.
             try:
                 await self.verify_token()
             except CloudflareAuthError as auth_err:
